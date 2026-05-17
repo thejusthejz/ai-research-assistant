@@ -1,0 +1,7 @@
+Python is used for AI development.
+
+RAG means Retrieval Augmented Generation.
+
+LangGraph is used for AI workflows.
+
+React is used for frontend development.
