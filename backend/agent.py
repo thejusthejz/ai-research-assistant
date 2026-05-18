@@ -1,47 +1,51 @@
-from typing import TypedDict, List
+from typing import TypedDict
 from langgraph.graph import StateGraph, END
 
 
-# ---------- STATE ----------
+# STATE
 class State(TypedDict):
     question: str
     context: str
     answer: str
 
 
-# ---------- NODE 1: THINK ----------
+# STEP 1
 def retrieve(state: State):
 
     question = state["question"]
 
-    # fake retrieval (we will connect your vector DB next step)
-    context = f"Relevant info for: {question}"
+    context = f"Retrieved information for: {question}"
 
-    return {"context": context}
+    return {
+        "context": context
+    }
 
 
-# ---------- NODE 2: GENERATE ----------
+# STEP 2
 def generate(state: State):
 
     question = state["question"]
     context = state["context"]
 
     answer = f"""
-AI Agent Response:
 
-Question: {question}
+AI AGENT RESPONSE
 
-Context Used:
+Question:
+{question}
+
+Context:
 {context}
 
-Final Answer:
-This is a LangGraph agent response (next we connect Gemini + RAG).
+This answer came from LangGraph agent workflow.
 """
 
-    return {"answer": answer}
+    return {
+        "answer": answer
+    }
 
 
-# ---------- BUILD GRAPH ----------
+# GRAPH
 graph = StateGraph(State)
 
 graph.add_node("retrieve", retrieve)
@@ -55,9 +59,11 @@ graph.add_edge("generate", END)
 app = graph.compile()
 
 
-# ---------- RUN FUNCTION ----------
+# RUN AGENT
 def run_agent(question: str):
 
-    result = app.invoke({"question": question})
+    result = app.invoke({
+        "question": question
+    })
 
     return result["answer"]

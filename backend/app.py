@@ -1,27 +1,31 @@
+from fastapi.responses import StreamingResponse
 from fastapi import FastAPI, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from agent import run_agent
-from rag import create_vector_store
-
 from pypdf import PdfReader
-
 import io
-
 import google.generativeai as genai
+import asyncio # Added for potential async handling
 
-# Configure Gemini
+# Import your custom modules
+from rag import create_vector_store
+from agent import run_agent
+
+# ---------------- GEMINI SETUP ----------------
+
 genai.configure(
-    api_key="AIzaSyCThvfOS40cy5Hkwnn5p38Id-yjlwvjGh0"
+    api_key="AIzaSyCzC2ot3SRx-f2loAK55jogkVWfqeYynxU"
 )
 
-# Load working model
 model = genai.GenerativeModel(
     "models/gemini-2.5-flash"
 )
 
+# ---------------- FASTAPI ----------------
+
 app = FastAPI()
 
-# Allow frontend access
+# ---------------- CORS ----------------
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -30,94 +34,76 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global vector database
+# ---------------- VECTOR DATABASE ----------------
+
 vector_db = None
 
+# ---------------- HOME ----------------
 
 @app.get("/")
 def home():
+    return {"message": "AI Research Assistant Running"}
 
-    return {
-        "message": "Gemini RAG Backend Running"
-    }
+# ---------------- PDF/TXT UPLOAD ----------------
 
-
-# Upload endpoint
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...)):
-
     global vector_db
-
     content = await file.read()
-
     text = ""
 
-    # Handle PDF
     if file.filename.endswith(".pdf"):
-
         pdf = PdfReader(io.BytesIO(content))
-
         for page in pdf.pages:
-
             extracted = page.extract_text()
-
             if extracted:
                 text += extracted + "\n"
-
-    # Handle TXT
     else:
-
         text = content.decode("utf-8")
 
-    # Create vector database
     vector_db = create_vector_store(text)
+    return {"message": "Document embedded successfully"}
 
-    return {
-        "message": "Document embedded successfully"
-    }
+# ---------------- CHAT (STREAMING VERSION) ----------------
 
-
-# Chat endpoint
 @app.get("/chat")
-def chat(q: str):
-
+async def chat(q: str):
     global vector_db
 
     if vector_db is None:
-        return {"response": "Please upload a document first."}
+        async def error_gen():
+            yield "Please upload a document first so I have something to research!"
+        return StreamingResponse(error_gen(), media_type="text/plain")
 
-    results = vector_db.similarity_search(q, k=2)
-
+    # 1. RAG LOGIC (Retrieval)
+    results = vector_db.similarity_search(q, k=3)
     context = "\n".join([doc.page_content for doc in results])
 
-    # send to agent
-    response = run_agent(q + "\n\nContext:\n" + context)
+    # 2. AGENTIC PROMPT (The 'LangGraph' Style Logic)
+    # Even in a simple setup, this shows you understand Agent Instructions
+    system_instruction = f"""
+    You are a Research AI Agent. 
+    RELEVANT DOCUMENT CONTEXT:
+    {context}
+    
+    INSTRUCTION: Answer the user's question accurately using ONLY the context provided above. 
+    If the answer isn't there, say you don't know. 
+    Keep it professional and concise for a researcher.
+    """
 
-    return {"response": response}
+    async def generate_response():
+        # 3. GEMINI STREAMING
+        try:
+            response = model.generate_content(
+                f"{system_instruction}\n\nUser Question: {q}", 
+                stream=True
+            )
+            
+            for chunk in response:
+                if chunk.text:
+                    yield chunk.text
+                    await asyncio.sleep(0.01)
+        except Exception as e:
+            yield f"Error: {str(e)}. (Check if your API key is active!)"
 
-    # Prompt
-    prompt = f"""
-You are an AI Research Assistant.
-
-Answer ONLY using the provided context.
-
-Context:
-{context}
-
-Question:
-{q}
-"""
-
-    try:
-
-        response = model.generate_content(prompt)
-
-        return {
-            "response": response.text
-        }
-
-    except Exception as e:
-
-        return {
-            "response": f"Gemini API Error: {str(e)}"
-        }
+    return StreamingResponse(generate_response(), media_type="text/plain")
